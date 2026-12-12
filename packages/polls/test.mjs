@@ -43,14 +43,26 @@ test('closePoll rejects further ballots and keeps an original closes_at', async 
   const [a] = (await results(db, id)).options.map((o) => o.id);
 
   await vote(db, { pollId: id, voter: 'u1', optionIds: [a], now: 0 }); // open poll accepts ballots
-  await closePoll(db, id, 100);
+  assert.equal(await closePoll(db, id, 100), 100);
   await assert.rejects(vote(db, { pollId: id, voter: 'u1', optionIds: [a], now: 100 }), /closed/);
 
   // closing again leaves the original closes_at unchanged
-  await closePoll(db, id, 999);
+  assert.equal(await closePoll(db, id, 999), 100);
   await vote(db, { pollId: id, voter: 'u2', optionIds: [a], now: 50 }); // before the original closes_at
   await assert.rejects(vote(db, { pollId: id, voter: 'u1', optionIds: [a], now: 100 }), /closed/);
 
   const r = await results(db, id);
   assert.equal(r.closesAt, 100);
+});
+
+test('closePoll closes a poll scheduled to close later early', async () => {
+  const db = createD1(SCHEMA);
+  const id = await createPoll(db, { question: 'q', options: ['a', 'b'], closesAt: 10_000 });
+  const [a] = (await results(db, id)).options.map((o) => o.id);
+
+  assert.equal(await closePoll(db, id, 100), 100);
+  assert.equal((await results(db, id)).closesAt, 100);
+  await assert.rejects(vote(db, { pollId: id, voter: 'u', optionIds: [a], now: 200 }), /closed/);
+  // closing again (already closed at `now`) returns the original time unchanged
+  assert.equal(await closePoll(db, id, 200), 100);
 });

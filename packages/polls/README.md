@@ -11,4 +11,4 @@ await closePoll(env.DB, pollId); // no further ballots after closing
 await results(env.DB, pollId, { viewer: userId }); // { question, voters, options: [{ id, label, votes, mine }] }
 ```
 
-A poll needs 2 to 10 unique options. Voting with an empty `optionIds` withdraws the ballot. `closePoll(db, pollId, now)` sets `closes_at` to `now` so `vote()` rejects further ballots; closing an already closed poll leaves the original time unchanged.
+A poll needs 2 to 10 unique options. Voting with an empty `optionIds` withdraws the ballot. `closePoll(db, pollId, now)` sets `closes_at` to `now` so `vote()` rejects further ballots, and returns that time. A poll scheduled to close later can be closed early this way; closing an already closed poll (`closes_at <= now`) leaves the original time unchanged and returns it.
