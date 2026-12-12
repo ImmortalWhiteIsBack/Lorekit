@@ -76,3 +76,22 @@ test('transfer is atomic when the batch fails once: balances unchanged, retry co
   assert.deepEqual(await balance(db, 'a'), { posted: 60, pending: 0 });
   assert.deepEqual(await balance(db, 'b'), { posted: 40, pending: 0 });
 });
+
+test('transfer rolls back the debit when the credit leg fails inside the batch', async () => {
+  const db = createD1(SCHEMA);
+  await db.batch([credit(db, { account: 'a', amount: 100, source: 'fund:1' })]);
+  const realBatch = db.batch;
+  let shouldFail = true;
+  db.batch = async (statements) => {
+    if (!shouldFail) return realBatch(statements);
+    shouldFail = false;
+    const brokenCredit = db.prepare("INSERT INTO ledger_entries (account, amount, source, state, created_at) VALUES ('b', 0, 'tx:rollback:credit', 'posted', 0)");
+    return realBatch([statements[0], brokenCredit]);
+  };
+  await assert.rejects(transfer(db, { from: 'a', to: 'b', amount: 40, source: 'tx:rollback' }));
+  assert.deepEqual(await balance(db, 'a'), { posted: 100, pending: 0 });
+  assert.deepEqual(await balance(db, 'b'), { posted: 0, pending: 0 });
+  assert.deepEqual(await transfer(db, { from: 'a', to: 'b', amount: 40, source: 'tx:rollback' }), { ok: true });
+  assert.deepEqual(await balance(db, 'a'), { posted: 60, pending: 0 });
+  assert.deepEqual(await balance(db, 'b'), { posted: 40, pending: 0 });
+});

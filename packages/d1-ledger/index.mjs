@@ -9,17 +9,22 @@ export function credit(db, { account, amount, source, memo = null, pending = fal
     .bind(account, amount, source, pending ? 'pending' : 'posted', memo, now);
 }
 
-/* Inserts only when the posted balance covers the amount, checked inside the same statement so concurrent debits cannot overdraw. */
-export async function debit(db, { account, amount, source, memo = null, now = Date.now() }) {
-  if (!Number.isSafeInteger(amount) || amount <= 0) throw new RangeError('amount must be a positive integer');
-  const { meta } = await db
+/* Conditional debit insert shared by debit() and transfer(): posts only when the account's
+   posted balance covers the amount, checked inside the same statement so concurrent debits cannot overdraw. */
+function debitEntry(db, { account, amount, source, memo, now }) {
+  return db
     .prepare(
       `INSERT OR IGNORE INTO ledger_entries (account, amount, source, state, memo, created_at)
        SELECT ?, ?, ?, 'posted', ?, ?
        WHERE (SELECT COALESCE(SUM(amount), 0) FROM ledger_entries WHERE account = ? AND state = 'posted') >= ?`
     )
-    .bind(account, -amount, source, memo, now, account, amount)
-    .run();
+    .bind(account, -amount, source, memo, now, account, amount);
+}
+
+/* Inserts only when the posted balance covers the amount, checked inside the same statement so concurrent debits cannot overdraw. */
+export async function debit(db, { account, amount, source, memo = null, now = Date.now() }) {
+  if (!Number.isSafeInteger(amount) || amount <= 0) throw new RangeError('amount must be a positive integer');
+  const { meta } = await debitEntry(db, { account, amount, source, memo, now }).run();
   if (meta.changes === 1) return { ok: true };
   const existing = await db.prepare('SELECT account, amount FROM ledger_entries WHERE source = ?').bind(source).first();
   if (existing && existing.account === account && existing.amount === -amount) return { ok: true, duplicate: true };
@@ -35,13 +40,7 @@ export async function debit(db, { account, amount, source, memo = null, now = Da
    mints an unbacked credit. Retrying with the same `source` is a no-op. */
 export async function transfer(db, { from, to, amount, source, memo = null, now = Date.now() }) {
   if (!Number.isSafeInteger(amount) || amount <= 0) throw new RangeError('amount must be a positive integer');
-  const debitStmt = db
-    .prepare(
-      `INSERT OR IGNORE INTO ledger_entries (account, amount, source, state, memo, created_at)
-       SELECT ?, ?, ?, 'posted', ?, ?
-       WHERE (SELECT COALESCE(SUM(amount), 0) FROM ledger_entries WHERE account = ? AND state = 'posted') >= ?`
-    )
-    .bind(from, -amount, source, memo, now, from, amount);
+  const debitStmt = debitEntry(db, { account: from, amount, source, memo, now });
   const creditStmt = db
     .prepare(
       `INSERT OR IGNORE INTO ledger_entries (account, amount, source, state, memo, created_at)
