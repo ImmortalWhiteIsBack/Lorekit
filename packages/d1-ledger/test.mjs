@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createD1 } from '../../test/d1.mjs';
-import { SCHEMA, credit, debit, post, balance, history } from './index.mjs';
+import { SCHEMA, credit, debit, post, balance, history, transfer } from './index.mjs';
 
 test('credits are idempotent by source', async () => {
   const db = createD1(SCHEMA);
@@ -42,4 +42,17 @@ test('history pages newest first', async () => {
   const page = await history(db, 'a', { limit: 2 });
   assert.deepEqual(page.map((e) => e.amount), [3, 2]);
   assert.deepEqual((await history(db, 'a', { before: page[1].id })).map((e) => e.amount), [1]);
+});
+
+test('transfer debits one account and credits another, idempotent by source', async () => {
+  const db = createD1(SCHEMA);
+  await db.batch([credit(db, { account: 'a', amount: 100, source: 'fund:1' })]);
+  assert.deepEqual(await transfer(db, { from: 'a', to: 'b', amount: 40, source: 'tx:1' }), { ok: true });
+  assert.deepEqual(await balance(db, 'a'), { posted: 60, pending: 0 });
+  assert.deepEqual(await balance(db, 'b'), { posted: 40, pending: 0 });
+  assert.deepEqual(await transfer(db, { from: 'a', to: 'b', amount: 40, source: 'tx:1' }), { ok: true, duplicate: true });
+  assert.deepEqual(await balance(db, 'b'), { posted: 40, pending: 0 });
+  assert.deepEqual(await transfer(db, { from: 'a', to: 'b', amount: 100, source: 'tx:2' }), { ok: false, reason: 'insufficient_funds' });
+  assert.deepEqual(await balance(db, 'a'), { posted: 60, pending: 0 });
+  assert.deepEqual(await balance(db, 'b'), { posted: 40, pending: 0 });
 });

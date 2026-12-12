@@ -26,6 +26,18 @@ export async function debit(db, { account, amount, source, memo = null, now = Da
   return { ok: false, reason: existing ? 'source_conflict' : 'insufficient_funds' };
 }
 
+/* Moves `amount` from `from` to `to` as one idempotent operation keyed by `source`.
+   The debit leg reserves the funds first (like debit()), so the transfer is refused
+   when `from` cannot cover the amount. Retrying with the same `source` is a no-op. */
+export async function transfer(db, { from, to, amount, source, memo = null, now = Date.now() }) {
+  if (!Number.isSafeInteger(amount) || amount <= 0) throw new RangeError('amount must be a positive integer');
+  const debited = await debit(db, { account: from, amount, source, memo, now });
+  if (!debited.ok) return debited;
+  if (debited.duplicate) return { ok: true, duplicate: true };
+  await db.batch([credit(db, { account: to, amount, source: `${source}:credit`, memo, now })]);
+  return { ok: true };
+}
+
 export async function post(db, source) {
   const { meta } = await db.prepare("UPDATE ledger_entries SET state = 'posted' WHERE source = ? AND state = 'pending'").bind(source).run();
   return meta.changes === 1;
