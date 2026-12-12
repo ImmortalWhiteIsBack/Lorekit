@@ -77,6 +77,26 @@ test('transfer is atomic when the batch fails once: balances unchanged, retry co
   assert.deepEqual(await balance(db, 'b'), { posted: 40, pending: 0 });
 });
 
+test('transfer rolls back when the credit source is taken by a different entry', async () => {
+  const db = createD1(SCHEMA);
+  await db.batch([credit(db, { account: 'a', amount: 100, source: 'fund:1' })]);
+  await db.batch([credit(db, { account: 'x', amount: 99, source: 'tx:taken:credit' })]);
+  assert.deepEqual(await transfer(db, { from: 'a', to: 'b', amount: 40, source: 'tx:taken' }), { ok: false, reason: 'source_conflict' });
+  assert.deepEqual(await balance(db, 'a'), { posted: 100, pending: 0 });
+  assert.deepEqual(await balance(db, 'b'), { posted: 0, pending: 0 });
+  assert.deepEqual(await balance(db, 'x'), { posted: 99, pending: 0 });
+});
+
+test('transfer retry to a different destination is a source conflict, not a duplicate', async () => {
+  const db = createD1(SCHEMA);
+  await db.batch([credit(db, { account: 'a', amount: 100, source: 'fund:1' })]);
+  assert.deepEqual(await transfer(db, { from: 'a', to: 'b', amount: 40, source: 'tx:1' }), { ok: true });
+  assert.deepEqual(await transfer(db, { from: 'a', to: 'c', amount: 40, source: 'tx:1' }), { ok: false, reason: 'source_conflict' });
+  assert.deepEqual(await balance(db, 'a'), { posted: 60, pending: 0 });
+  assert.deepEqual(await balance(db, 'b'), { posted: 40, pending: 0 });
+  assert.deepEqual(await balance(db, 'c'), { posted: 0, pending: 0 });
+});
+
 test('transfer rolls back the debit when the credit leg fails inside the batch', async () => {
   const db = createD1(SCHEMA);
   await db.batch([credit(db, { account: 'a', amount: 100, source: 'fund:1' })]);
