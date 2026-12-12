@@ -28,6 +28,13 @@ export async function vote(db, { pollId, voter, optionIds, now = Date.now() }) {
   ]);
 }
 
+export async function closePoll(db, pollId, now = Date.now()) {
+  const poll = await db.prepare('SELECT closes_at FROM polls WHERE id = ?').bind(pollId).first();
+  if (!poll) throw new Error('poll not found');
+  if (poll.closes_at !== null) return poll.closes_at;
+  await db.prepare('UPDATE polls SET closes_at = ? WHERE id = ?').bind(now, pollId).run();
+}
+
 export async function results(db, pollId, { viewer = null } = {}) {
   const poll = await db.prepare('SELECT * FROM polls WHERE id = ?').bind(pollId).first();
   if (!poll) return null;
