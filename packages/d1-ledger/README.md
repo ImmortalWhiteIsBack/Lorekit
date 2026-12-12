@@ -12,7 +12,9 @@ const r = await debit(env.DB, { account: 'u1', amount: 60, source: 'order:9' });
 // { ok: true } | { ok: true, duplicate: true } | { ok: false, reason: 'insufficient_funds' | 'source_conflict' }
 await transfer(env.DB, { from: 'u1', to: 'u2', amount: 10, source: 'tx:1' });
 // { ok: true } | { ok: true, duplicate: true } | { ok: false, reason: 'insufficient_funds' | 'source_conflict' }
-await balance(env.DB, 'u1'); // { posted: 20, pending: 0 }
+await balance(env.DB, 'u1'); // { posted: 10, pending: 0 }
 ```
 
 Amounts are integers in your smallest unit. `debit` checks the posted balance inside the insert statement, so two concurrent debits cannot both overdraw. `transfer` debits `from` and credits `to` as one idempotent operation keyed by `source`, refusing when `from` cannot cover the amount. Pending credits do not count until posted.
+
+A transfer uses both `source` and `source + ':credit'`. Reserve both keys for that transfer. A retry with the same accounts and amount is a duplicate. A key held by a different entry returns `source_conflict`.

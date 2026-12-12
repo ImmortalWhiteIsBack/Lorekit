@@ -100,18 +100,33 @@ test('transfer retry to a different destination is a source conflict, not a dupl
 test('transfer rolls back the debit when the credit leg fails inside the batch', async () => {
   const db = createD1(SCHEMA);
   await db.batch([credit(db, { account: 'a', amount: 100, source: 'fund:1' })]);
-  const realBatch = db.batch;
-  let shouldFail = true;
-  db.batch = async (statements) => {
-    if (!shouldFail) return realBatch(statements);
-    shouldFail = false;
-    const brokenCredit = db.prepare("INSERT INTO ledger_entries (account, amount, source, state, created_at) VALUES ('b', 0, 'tx:rollback:credit', 'posted', 0)");
-    return realBatch([statements[0], brokenCredit]);
-  };
-  await assert.rejects(transfer(db, { from: 'a', to: 'b', amount: 40, source: 'tx:rollback' }));
+  await db.prepare(
+    "CREATE TRIGGER reject_credit BEFORE INSERT ON ledger_entries WHEN NEW.source = 'tx:rollback:credit' BEGIN SELECT RAISE(ABORT, 'credit rejected'); END"
+  ).run();
+  await assert.rejects(transfer(db, { from: 'a', to: 'b', amount: 40, source: 'tx:rollback' }), /credit rejected/);
   assert.deepEqual(await balance(db, 'a'), { posted: 100, pending: 0 });
   assert.deepEqual(await balance(db, 'b'), { posted: 0, pending: 0 });
+  await db.prepare('DROP TRIGGER reject_credit').run();
   assert.deepEqual(await transfer(db, { from: 'a', to: 'b', amount: 40, source: 'tx:rollback' }), { ok: true });
   assert.deepEqual(await balance(db, 'a'), { posted: 60, pending: 0 });
   assert.deepEqual(await balance(db, 'b'), { posted: 40, pending: 0 });
+});
+
+test('a credit with matching fields cannot be reused as half of a new transfer', async () => {
+  const db = createD1(SCHEMA);
+  await db.batch([
+    credit(db, { account: 'a', amount: 100, source: 'fund:a' }),
+    credit(db, { account: 'b', amount: 40, source: 'tx:1:credit' }),
+  ]);
+  assert.deepEqual(await transfer(db, { from: 'a', to: 'b', amount: 40, source: 'tx:1' }), { ok: false, reason: 'source_conflict' });
+  assert.equal((await balance(db, 'a')).posted, 100);
+  assert.equal((await balance(db, 'b')).posted, 40);
+});
+test('an ordinary debit cannot be reused as half of a new transfer', async () => {
+  const db = createD1(SCHEMA);
+  await db.batch([credit(db, { account: 'a', amount: 100, source: 'fund:a' })]);
+  await debit(db, { account: 'a', amount: 40, source: 'tx:1' });
+  assert.deepEqual(await transfer(db, { from: 'a', to: 'b', amount: 40, source: 'tx:1' }), { ok: false, reason: 'source_conflict' });
+  assert.equal((await balance(db, 'a')).posted, 60);
+  assert.equal((await balance(db, 'b')).posted, 0);
 });
