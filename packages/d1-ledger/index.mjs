@@ -1,0 +1,60 @@
+export const SCHEMA = `CREATE TABLE IF NOT EXISTS ledger_entries (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  account TEXT NOT NULL,
+  amount INTEGER NOT NULL CHECK (amount <> 0),
+  source TEXT NOT NULL UNIQUE,
+  state TEXT NOT NULL CHECK (state IN ('pending', 'posted')),
+  memo TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ledger_account ON ledger_entries (account, state, id);`;
+
+/* `source` is the idempotency key: the same award or charge recorded twice is ignored, so retries can never double-pay. */
+export function credit(db, { account, amount, source, memo = null, pending = false, now = Date.now() }) {
+  if (!Number.isSafeInteger(amount) || amount <= 0) throw new RangeError('amount must be a positive integer');
+  return db
+    .prepare('INSERT OR IGNORE INTO ledger_entries (account, amount, source, state, memo, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+    .bind(account, amount, source, pending ? 'pending' : 'posted', memo, now);
+}
+
+/* Inserts only when the posted balance covers the amount, checked inside the same statement so concurrent debits cannot overdraw. */
+export async function debit(db, { account, amount, source, memo = null, now = Date.now() }) {
+  if (!Number.isSafeInteger(amount) || amount <= 0) throw new RangeError('amount must be a positive integer');
+  const { meta } = await db
+    .prepare(
+      `INSERT OR IGNORE INTO ledger_entries (account, amount, source, state, memo, created_at)
+       SELECT ?, ?, ?, 'posted', ?, ?
+       WHERE (SELECT COALESCE(SUM(amount), 0) FROM ledger_entries WHERE account = ? AND state = 'posted') >= ?`
+    )
+    .bind(account, -amount, source, memo, now, account, amount)
+    .run();
+  if (meta.changes === 1) return { ok: true };
+  const existing = await db.prepare('SELECT account, amount FROM ledger_entries WHERE source = ?').bind(source).first();
+  if (existing && existing.account === account && existing.amount === -amount) return { ok: true, duplicate: true };
+  return { ok: false, reason: existing ? 'source_conflict' : 'insufficient_funds' };
+}
+
+export async function post(db, source) {
+  const { meta } = await db.prepare("UPDATE ledger_entries SET state = 'posted' WHERE source = ? AND state = 'pending'").bind(source).run();
+  return meta.changes === 1;
+}
+
+export async function balance(db, account) {
+  const row = await db
+    .prepare(
+      `SELECT COALESCE(SUM(CASE WHEN state = 'posted' THEN amount END), 0) AS posted,
+              COALESCE(SUM(CASE WHEN state = 'pending' THEN amount END), 0) AS pending
+       FROM ledger_entries WHERE account = ?`
+    )
+    .bind(account)
+    .first();
+  return { posted: row.posted, pending: row.pending };
+}
+
+export async function history(db, account, { limit = 50, before = Number.MAX_SAFE_INTEGER } = {}) {
+  const { results } = await db
+    .prepare('SELECT id, amount, source, state, memo, created_at FROM ledger_entries WHERE account = ? AND id < ? ORDER BY id DESC LIMIT ?')
+    .bind(account, before, limit)
+    .all();
+  return results;
+}

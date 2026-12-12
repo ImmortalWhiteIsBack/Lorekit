@@ -1,0 +1,7 @@
+{
+  "name": "@lorekit/edge-cache",
+  "version": "0.1.0",
+  "type": "module",
+  "exports": "./index.mjs",
+  "license": "MIT"
+}

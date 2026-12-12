@@ -1,0 +1,7 @@
+{
+  "name": "@lorekit/llm-budget",
+  "version": "0.1.0",
+  "type": "module",
+  "exports": "./index.mjs",
+  "license": "MIT"
+}

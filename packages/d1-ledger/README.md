@@ -1,0 +1,16 @@
+# @lorekit/d1-ledger
+
+A balance ledger for credits, points or in-app currency on D1. Every entry has a unique `source`, so recording the same award or purchase twice is a no-op.
+
+```js
+import { SCHEMA, credit, debit, post, balance, history } from '@lorekit/d1-ledger';
+
+await env.DB.batch([credit(env.DB, { account: 'u1', amount: 50, source: 'quest:42' })]);
+await env.DB.batch([credit(env.DB, { account: 'u1', amount: 30, source: 'sale:7', pending: true })]);
+await post(env.DB, 'sale:7');
+const r = await debit(env.DB, { account: 'u1', amount: 60, source: 'order:9' });
+// { ok: true } | { ok: true, duplicate: true } | { ok: false, reason: 'insufficient_funds' | 'source_conflict' }
+await balance(env.DB, 'u1'); // { posted: 20, pending: 0 }
+```
+
+Amounts are integers in your smallest unit. `debit` checks the posted balance inside the insert statement, so two concurrent debits cannot both overdraw. Pending credits do not count until posted.

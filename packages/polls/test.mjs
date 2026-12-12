@@ -1,0 +1,38 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createD1 } from '../../test/d1.mjs';
+import { SCHEMA, createPoll, vote, results } from './index.mjs';
+
+test('single-choice vote replaces the previous choice', async () => {
+  const db = createD1(SCHEMA);
+  const id = await createPoll(db, { question: 'Best season?', options: ['Spring', 'Fall'] });
+  const [spring, fall] = (await results(db, id)).options.map((o) => o.id);
+  await vote(db, { pollId: id, voter: 'u1', optionIds: [spring] });
+  await vote(db, { pollId: id, voter: 'u1', optionIds: [fall] });
+  await vote(db, { pollId: id, voter: 'u2', optionIds: [fall] });
+  const r = await results(db, id, { viewer: 'u1' });
+  assert.deepEqual(r.options.map((o) => [o.votes, o.mine]), [[0, false], [2, true]]);
+  assert.equal(r.voters, 2);
+  await assert.rejects(vote(db, { pollId: id, voter: 'u1', optionIds: [spring, fall] }), RangeError);
+});
+
+test('multi-choice counts each voter once', async () => {
+  const db = createD1(SCHEMA);
+  const id = await createPoll(db, { question: 'Genres?', options: ['A', 'B', 'C'], multi: true });
+  const [a, b] = (await results(db, id)).options.map((o) => o.id);
+  await vote(db, { pollId: id, voter: 'u1', optionIds: [a, b, a] });
+  const r = await results(db, id);
+  assert.deepEqual(r.options.map((o) => o.votes), [1, 1, 0]);
+  assert.equal(r.voters, 1);
+});
+
+test('rejects foreign options, closed polls and bad setups', async () => {
+  const db = createD1(SCHEMA);
+  const one = await createPoll(db, { question: 'q', options: ['x', 'y'], closesAt: 100 });
+  const two = await createPoll(db, { question: 'q', options: ['x', 'y'] });
+  const foreign = (await results(db, two)).options[0].id;
+  await assert.rejects(vote(db, { pollId: one, voter: 'u', optionIds: [foreign], now: 0 }), RangeError);
+  await assert.rejects(vote(db, { pollId: one, voter: 'u', optionIds: [], now: 100 }), /closed/);
+  await assert.rejects(createPoll(db, { question: 'q', options: ['only'] }), RangeError);
+  await assert.rejects(createPoll(db, { question: 'q', options: ['Same', 'same'] }), RangeError);
+});

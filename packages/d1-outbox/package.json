@@ -1,0 +1,7 @@
+{
+  "name": "@lorekit/d1-outbox",
+  "version": "0.1.0",
+  "type": "module",
+  "exports": "./index.mjs",
+  "license": "MIT"
+}

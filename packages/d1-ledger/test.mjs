@@ -1,0 +1,45 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createD1 } from '../../test/d1.mjs';
+import { SCHEMA, credit, debit, post, balance, history } from './index.mjs';
+
+test('credits are idempotent by source', async () => {
+  const db = createD1(SCHEMA);
+  await db.batch([credit(db, { account: 'a', amount: 50, source: 'quest:1' })]);
+  await db.batch([credit(db, { account: 'a', amount: 50, source: 'quest:1' })]);
+  assert.deepEqual(await balance(db, 'a'), { posted: 50, pending: 0 });
+});
+
+test('pending credits do not count until posted', async () => {
+  const db = createD1(SCHEMA);
+  await db.batch([credit(db, { account: 'a', amount: 30, source: 'sale:9', pending: true })]);
+  assert.deepEqual(await balance(db, 'a'), { posted: 0, pending: 30 });
+  assert.equal((await debit(db, { account: 'a', amount: 10, source: 'buy:1' })).reason, 'insufficient_funds');
+  assert.equal(await post(db, 'sale:9'), true);
+  assert.equal(await post(db, 'sale:9'), false);
+  assert.deepEqual(await balance(db, 'a'), { posted: 30, pending: 0 });
+});
+
+test('debits cannot overdraw and retry safely', async () => {
+  const db = createD1(SCHEMA);
+  await db.batch([credit(db, { account: 'a', amount: 20, source: 'gift:1' })]);
+  assert.deepEqual(await debit(db, { account: 'a', amount: 15, source: 'buy:1' }), { ok: true });
+  assert.deepEqual(await debit(db, { account: 'a', amount: 15, source: 'buy:1' }), { ok: true, duplicate: true });
+  assert.deepEqual(await debit(db, { account: 'a', amount: 15, source: 'buy:2' }), { ok: false, reason: 'insufficient_funds' });
+  assert.deepEqual(await debit(db, { account: 'b', amount: 15, source: 'buy:1' }), { ok: false, reason: 'source_conflict' });
+  assert.equal((await balance(db, 'a')).posted, 5);
+});
+
+test('rejects non-integer and non-positive amounts', async () => {
+  const db = createD1(SCHEMA);
+  assert.throws(() => credit(db, { account: 'a', amount: 1.5, source: 'x' }), RangeError);
+  await assert.rejects(debit(db, { account: 'a', amount: -1, source: 'y' }), RangeError);
+});
+
+test('history pages newest first', async () => {
+  const db = createD1(SCHEMA);
+  await db.batch([1, 2, 3].map((n) => credit(db, { account: 'a', amount: n, source: `s${n}` })));
+  const page = await history(db, 'a', { limit: 2 });
+  assert.deepEqual(page.map((e) => e.amount), [3, 2]);
+  assert.deepEqual((await history(db, 'a', { before: page[1].id })).map((e) => e.amount), [1]);
+});

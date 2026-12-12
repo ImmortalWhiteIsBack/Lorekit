@@ -1,0 +1,8 @@
+{
+  "name": "@lorekit/pr-pilot",
+  "version": "0.1.0",
+  "type": "module",
+  "exports": "./index.mjs",
+  "bin": { "pr-pilot": "./cli.mjs" },
+  "license": "MIT"
+}

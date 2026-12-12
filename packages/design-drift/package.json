@@ -1,0 +1,9 @@
+{
+  "name": "@lorekit/design-drift",
+  "version": "0.1.0",
+  "type": "module",
+  "exports": "./index.mjs",
+  "bin": { "design-drift": "./cli.mjs" },
+  "license": "MIT",
+  "dependencies": { "pixelmatch": "^7.1.0", "pngjs": "^7.0.0" }
+}
