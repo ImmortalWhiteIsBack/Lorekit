@@ -17,11 +17,12 @@ Small, tested building blocks for apps on Cloudflare Workers, D1, KV and Durable
 
 ## Develop
 
-Node 22.5 or later. Tests run on Node's built-in test runner and SQLite, so D1 code is tested against a real database without Miniflare.
+Node 22.5 or later.
 
 ```sh
 npm install
-npm test
+npm test        # unit tests on Node's test runner, with an in-memory D1 stand-in over node:sqlite
+npm run verify  # runs the Worker packages inside workerd with real D1, KV and Durable Object bindings
 ```
 
 ## License

@@ -1,12 +1,4 @@
-export const SCHEMA = `CREATE TABLE IF NOT EXISTS ledger_entries (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  account TEXT NOT NULL,
-  amount INTEGER NOT NULL CHECK (amount <> 0),
-  source TEXT NOT NULL UNIQUE,
-  state TEXT NOT NULL CHECK (state IN ('pending', 'posted')),
-  memo TEXT,
-  created_at INTEGER NOT NULL
-);
+export const SCHEMA = `CREATE TABLE IF NOT EXISTS ledger_entries (id INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT NOT NULL, amount INTEGER NOT NULL CHECK (amount <> 0), source TEXT NOT NULL UNIQUE, state TEXT NOT NULL CHECK (state IN ('pending', 'posted')), memo TEXT, created_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS ledger_account ON ledger_entries (account, state, id);`;
 
 /* `source` is the idempotency key: the same award or charge recorded twice is ignored, so retries can never double-pay. */

@@ -1,7 +1,4 @@
-export const SCHEMA = `CREATE TABLE IF NOT EXISTS account_tombstones (
-  account TEXT PRIMARY KEY,
-  deleted_at INTEGER NOT NULL
-);`;
+export const SCHEMA = `CREATE TABLE IF NOT EXISTS account_tombstones (account TEXT PRIMARY KEY, deleted_at INTEGER NOT NULL);`;
 
 const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
 

@@ -3,7 +3,11 @@ import { DatabaseSync } from 'node:sqlite';
 /* Minimal in-memory stand-in for Cloudflare D1, covering prepare/bind/first/all/run/batch/exec. */
 export function createD1(schema = '') {
   const sqlite = new DatabaseSync(':memory:');
-  if (schema) sqlite.exec(schema);
+  /* Real D1 exec() treats every line as a separate statement, so a statement split across lines fails there and must fail here. */
+  const exec = (sql) => {
+    for (const line of sql.split('\n')) if (line.trim()) sqlite.exec(line);
+  };
+  if (schema) exec(schema);
   const statement = (sql, args = []) => ({
     sql,
     args,
@@ -20,7 +24,7 @@ export function createD1(schema = '') {
   });
   return {
     prepare: (sql) => statement(sql),
-    exec: async (sql) => sqlite.exec(sql),
+    exec: async (sql) => exec(sql),
     batch: async (statements) => {
       sqlite.exec('BEGIN');
       try {

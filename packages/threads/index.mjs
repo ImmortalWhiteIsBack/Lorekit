@@ -1,22 +1,6 @@
-export const SCHEMA = `CREATE TABLE IF NOT EXISTS thread_posts (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  thread TEXT NOT NULL,
-  parent_id INTEGER REFERENCES thread_posts (id),
-  depth INTEGER NOT NULL DEFAULT 0,
-  author TEXT NOT NULL,
-  body TEXT,
-  ups INTEGER NOT NULL DEFAULT 0,
-  downs INTEGER NOT NULL DEFAULT 0,
-  removed INTEGER NOT NULL DEFAULT 0,
-  created_at INTEGER NOT NULL
-);
+export const SCHEMA = `CREATE TABLE IF NOT EXISTS thread_posts (id INTEGER PRIMARY KEY AUTOINCREMENT, thread TEXT NOT NULL, parent_id INTEGER REFERENCES thread_posts (id), depth INTEGER NOT NULL DEFAULT 0, author TEXT NOT NULL, body TEXT, ups INTEGER NOT NULL DEFAULT 0, downs INTEGER NOT NULL DEFAULT 0, removed INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS thread_posts_thread ON thread_posts (thread, id);
-CREATE TABLE IF NOT EXISTS thread_votes (
-  post_id INTEGER NOT NULL REFERENCES thread_posts (id),
-  voter TEXT NOT NULL,
-  value INTEGER NOT NULL CHECK (value IN (-1, 1)),
-  PRIMARY KEY (post_id, voter)
-);`;
+CREATE TABLE IF NOT EXISTS thread_votes (post_id INTEGER NOT NULL REFERENCES thread_posts (id), voter TEXT NOT NULL, value INTEGER NOT NULL CHECK (value IN (-1, 1)), PRIMARY KEY (post_id, voter));`;
 
 export async function reply(db, { thread, parentId = null, author, body, now = Date.now() }) {
   if (typeof body !== 'string' || !body.trim()) throw new TypeError('body is required');
@@ -91,6 +75,6 @@ export async function listThread(db, thread, { sort = 'best', limit = 500 } = {}
     posts
       .map((p) => ({ ...p, replies: prune(p.replies) }))
       .filter((p) => !p.removed || p.replies.length)
-      .sort((a, b) => key(b) - key(a) || a.id - b.id);
+      .sort((a, b) => key(b) - key(a) || b.id - a.id);
   return prune(roots);
 }

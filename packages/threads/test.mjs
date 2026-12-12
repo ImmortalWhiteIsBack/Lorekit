@@ -37,13 +37,13 @@ test('votes are one per voter and can change or clear', async () => {
 test('best sort uses confidence, not raw ratio', async () => {
   assert.ok(wilson(10, 1) > wilson(1, 0));
   const db = createD1(SCHEMA);
-  const lucky = await reply(db, { thread: 't', author: 'a', body: 'one upvote' });
-  const solid = await reply(db, { thread: 't', author: 'a', body: 'ten up one down' });
+  const lucky = await reply(db, { thread: 't', author: 'a', body: 'one upvote', now: 1000 });
+  const solid = await reply(db, { thread: 't', author: 'a', body: 'ten up one down', now: 1000 });
   await vote(db, { postId: lucky, voter: 'v', value: 1 });
   for (let i = 0; i < 10; i++) await vote(db, { postId: solid, voter: `v${i}`, value: 1 });
   await vote(db, { postId: solid, voter: 'hater', value: -1 });
   assert.deepEqual((await listThread(db, 't')).map((p) => p.id), [solid, lucky]);
-  assert.deepEqual((await listThread(db, 't', { sort: 'new' })).map((p) => p.id), [lucky, solid]);
+  assert.deepEqual((await listThread(db, 't', { sort: 'new' })).map((p) => p.id), [solid, lucky], 'same timestamp: newer id first');
 });
 
 test('removed posts stay as placeholders only while they have replies', async () => {

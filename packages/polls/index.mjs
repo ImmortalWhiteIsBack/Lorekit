@@ -1,20 +1,6 @@
-export const SCHEMA = `CREATE TABLE IF NOT EXISTS polls (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  question TEXT NOT NULL,
-  multi INTEGER NOT NULL DEFAULT 0,
-  closes_at INTEGER
-);
-CREATE TABLE IF NOT EXISTS poll_options (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  poll_id INTEGER NOT NULL REFERENCES polls (id),
-  label TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS poll_votes (
-  poll_id INTEGER NOT NULL REFERENCES polls (id),
-  option_id INTEGER NOT NULL REFERENCES poll_options (id),
-  voter TEXT NOT NULL,
-  PRIMARY KEY (poll_id, voter, option_id)
-);`;
+export const SCHEMA = `CREATE TABLE IF NOT EXISTS polls (id INTEGER PRIMARY KEY AUTOINCREMENT, question TEXT NOT NULL, multi INTEGER NOT NULL DEFAULT 0, closes_at INTEGER);
+CREATE TABLE IF NOT EXISTS poll_options (id INTEGER PRIMARY KEY AUTOINCREMENT, poll_id INTEGER NOT NULL REFERENCES polls (id), label TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS poll_votes (poll_id INTEGER NOT NULL REFERENCES polls (id), option_id INTEGER NOT NULL REFERENCES poll_options (id), voter TEXT NOT NULL, PRIMARY KEY (poll_id, voter, option_id));`;
 
 export async function createPoll(db, { question, options, multi = false, closesAt = null }) {
   if (!question?.trim()) throw new TypeError('question is required');

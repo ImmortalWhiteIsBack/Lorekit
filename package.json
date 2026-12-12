@@ -2,9 +2,18 @@
   "name": "lorekit",
   "private": true,
   "type": "module",
-  "workspaces": ["packages/*"],
-  "engines": { "node": ">=22.5" },
+  "workspaces": [
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=22.5"
+  },
   "scripts": {
-    "test": "node --no-warnings --test packages/*/test.mjs"
+    "test": "node --no-warnings --test packages/*/test.mjs",
+    "verify": "node verify/run.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "miniflare": "^4.20260730.0"
   }
 }

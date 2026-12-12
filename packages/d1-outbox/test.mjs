@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createD1 } from '../../test/d1.mjs';
 import { SCHEMA, enqueue, deliver, prune } from './index.mjs';
 
-const setup = () => createD1(SCHEMA + 'CREATE TABLE posts (id INTEGER PRIMARY KEY, body TEXT NOT NULL);');
+const setup = () => createD1(SCHEMA + '\nCREATE TABLE posts (id INTEGER PRIMARY KEY, body TEXT NOT NULL);');
 
 test('message commits atomically with the business write', async () => {
   const db = setup();
