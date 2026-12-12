@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { PNG } from 'pngjs';
-import { compare, compareDirs } from './index.mjs';
+import { compare, compareDirs, summarize } from './index.mjs';
 
 const png = (width, height, paint = () => [255, 255, 255]) => {
   const image = new PNG({ width, height });
@@ -47,4 +47,27 @@ test('compares folders, reports missing pages and writes diffs', async () => {
   assert.deepEqual(await readdir(out), ['home.png']);
   const cli = promisify(execFile)(process.execPath, [new URL('./cli.mjs', import.meta.url).pathname, design, live]);
   await assert.rejects(cli, (e) => e.code === 1 && /drift\s+home\.png 25\.00%/.test(e.stdout));
+});
+
+test('summarize tallies match, drift and missing pages', () => {
+  assert.equal(summarize([{ status: 'match' }, { status: 'drift' }, { status: 'missing-live' }]), '3 pages: 1 match, 1 drift, 1 missing');
+  assert.equal(summarize([{ status: 'missing-design' }, { status: 'missing-live' }, { status: 'size-mismatch' }]), '3 pages: 0 match, 0 drift, 2 missing, 1 size-mismatch');
+  assert.equal(summarize([]), '0 pages: 0 match, 0 drift, 0 missing');
+});
+
+test('cli prints a summary line after the per-page lines, unless --json is set', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'drift-'));
+  const [design, live] = ['design', 'live'].map((d) => join(root, d));
+  await Promise.all([mkdir(design), mkdir(live)]);
+  await writeFile(join(design, 'home.png'), png(20, 20));
+  await writeFile(join(live, 'home.png'), png(20, 20));
+  await writeFile(join(design, 'about.png'), png(20, 20));
+  await writeFile(join(live, 'about.png'), withBox);
+  await writeFile(join(design, 'login.png'), png(20, 20));
+  const cli = (...args) => promisify(execFile)(process.execPath, [new URL('./cli.mjs', import.meta.url).pathname, design, live, ...args]);
+  await assert.rejects(cli(), (e) => e.code === 1 && /drift\s+about\.png/.test(e.stdout) && e.stdout.trimEnd().endsWith('3 pages: 1 match, 1 drift, 1 missing'));
+  await assert.rejects(cli('--json'), (e) => {
+    const parsed = JSON.parse(e.stdout);
+    return e.code === 1 && Array.isArray(parsed) && parsed.length === 3 && !e.stdout.includes('pages:');
+  });
 });
