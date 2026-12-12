@@ -38,6 +38,15 @@ export async function deliver(db, handler, { limit = 20, maxAttempts = 8, leaseM
   return report;
 }
 
+/* Moves a dead message back to pending so the next deliver() picks it up again; a no-op for any other state. */
+export async function retry(db, id) {
+  const { meta } = await db
+    .prepare("UPDATE outbox SET state = 'pending', attempts = 0, next_at = 0, lease_until = 0, last_error = NULL WHERE id = ? AND state = 'dead'")
+    .bind(id)
+    .run();
+  return meta.changes === 1;
+}
+
 export async function prune(db, { olderThanMs = 7 * 86_400_000, now = Date.now() } = {}) {
   const { meta } = await db
     .prepare("DELETE FROM outbox WHERE state = 'delivered' AND delivered_at < ?")
