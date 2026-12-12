@@ -29,17 +29,23 @@ export async function debit(db, { account, amount, source, memo = null, now = Da
 export async function transfer(db, { from, to, amount, source, memo = null, now = Date.now() }) {
   if (!Number.isSafeInteger(amount) || amount <= 0) throw new RangeError('amount must be a positive integer');
   const creditSource = source + ':credit';
-  const insert = db
+  const debitStmt = db
     .prepare(
-      `WITH entries(account, amount, source) AS (VALUES (?, ?, ?), (?, ?, ?))
-       INSERT INTO ledger_entries (account, amount, source, state, memo, created_at)
-       SELECT account, amount, source, 'posted', ?, ? FROM entries
+      `INSERT OR IGNORE INTO ledger_entries (account, amount, source, state, memo, created_at)
+       SELECT ?, ?, ?, 'posted', ?, ?
        WHERE (SELECT COALESCE(SUM(amount), 0) FROM ledger_entries WHERE account = ? AND state = 'posted') >= ?
          AND NOT EXISTS (SELECT 1 FROM ledger_entries WHERE source IN (?, ?))`
     )
-    .bind(from, -amount, source, to, amount, creditSource, memo, now, from, amount, source, creditSource);
-  const [write] = await db.batch([insert]);
-  if (write.meta.changes === 2) return { ok: true };
+    .bind(from, -amount, source, memo, now, from, amount, source, creditSource);
+  const creditStmt = db
+    .prepare(
+      `INSERT INTO ledger_entries (account, amount, source, state, memo, created_at)
+       SELECT ?, ?, ?, 'posted', ?, ?
+       WHERE changes() = 1`
+    )
+    .bind(to, amount, creditSource, memo, now);
+  const [debitResult] = await db.batch([debitStmt, creditStmt]);
+  if (debitResult.meta.changes === 1) return { ok: true };
   const { results } = await db
     .prepare('SELECT account, amount, source, state FROM ledger_entries WHERE source IN (?, ?)')
     .bind(source, creditSource)
