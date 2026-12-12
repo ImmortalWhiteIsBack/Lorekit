@@ -35,6 +35,14 @@ test('short queries do not fuzzy-match everything', () => {
   assert.deepEqual(suggest('xq', items), []);
 });
 
+test('minQueryLength suppresses short queries without scoring', () => {
+  assert.deepEqual(suggest('', items), []);
+  assert.deepEqual(suggest('d', items, { minQueryLength: 2 }), []);
+  assert.deepEqual(suggest('dr', items, { minQueryLength: 3 }), []);
+  assert.deepEqual(suggest('drag', items, { minQueryLength: 3 }).map((r) => r.item.label), ['Dragon Rider', 'The Last Dragon', 'Seadragons']);
+  assert.equal(suggest('drag', items)[0].item.label, 'Dragon Rider');
+});
+
 test('highlight ranges point at the original text when folding changes length', () => {
   const [lig] = suggest('file', [{ label: 'ﬁle Manager' }]);
   assert.deepEqual(highlight(lig.item.label, lig.range), [{ text: 'ﬁle', match: true }, { text: ' Manager', match: false }]);
