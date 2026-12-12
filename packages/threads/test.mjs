@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createD1 } from '../../test/d1.mjs';
-import { SCHEMA, reply, vote, remove, listThread, wilson } from './index.mjs';
+import { SCHEMA, reply, vote, remove, listThread, wilson, controversial } from './index.mjs';
 
 test('builds a nested tree with depth', async () => {
   const db = createD1(SCHEMA);
@@ -44,6 +44,21 @@ test('best sort uses confidence, not raw ratio', async () => {
   await vote(db, { postId: solid, voter: 'hater', value: -1 });
   assert.deepEqual((await listThread(db, 't')).map((p) => p.id), [solid, lucky]);
   assert.deepEqual((await listThread(db, 't', { sort: 'new' })).map((p) => p.id), [solid, lucky], 'same timestamp: newer id first');
+});
+
+test('controversial sort: 10 up / 9 down outranks 10 up / 0 down', async () => {
+  const now = 1000;
+  const db = createD1(SCHEMA);
+  const lucky = await reply(db, { thread: 't', author: 'a', body: 'lucky', now });
+  const solid = await reply(db, { thread: 't', author: 'a', body: 'solid', now });
+  for (let i = 0; i < 10; i++) await vote(db, { postId: solid, voter: `v${i}`, value: 1 });
+  for (let i = 0; i < 9; i++) await vote(db, { postId: solid, voter: `h${i}`, value: -1 });
+  await vote(db, { postId: lucky, voter: 'v', value: 1 });
+  assert.deepEqual(
+    (await listThread(db, 't', { sort: 'controversial' })).map((p) => p.id),
+    [solid, lucky],
+    '10 up / 9 down outranks 10 up / 0 down',
+  );
 });
 
 test('removed posts stay as placeholders only while they have replies', async () => {
