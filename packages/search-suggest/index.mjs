@@ -68,7 +68,9 @@ export function score(query, label, maxDistance = 2) {
   return { score: result.score, range: [starts[s], ends[e - 1]] };
 }
 
-export function suggest(query, items, { limit = 8, label = (item) => item.label, maxDistance = 2 } = {}) {
+export function suggest(query, items, { limit = 8, label = (item) => item.label, maxDistance = 2, minQueryLength = 1 } = {}) {
+  const q = normalize(query);
+  if (q.length < minQueryLength) return [];
   return items
     .map((item) => ({ item, ...score(query, label(item), maxDistance) }))
     .filter((r) => r.score > 0)
