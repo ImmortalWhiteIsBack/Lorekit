@@ -53,6 +53,7 @@ test('closePoll rejects further ballots and keeps an original closes_at', async 
 
   const r = await results(db, id);
   assert.equal(r.closesAt, 100);
+  await assert.rejects(closePoll(db, 9999, 100), /not found/);
 });
 
 test('closePoll closes a poll scheduled to close later early', async () => {
