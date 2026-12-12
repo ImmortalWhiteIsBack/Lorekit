@@ -56,3 +56,23 @@ test('transfer debits one account and credits another, idempotent by source', as
   assert.deepEqual(await balance(db, 'a'), { posted: 60, pending: 0 });
   assert.deepEqual(await balance(db, 'b'), { posted: 40, pending: 0 });
 });
+
+test('transfer is atomic when the batch fails once: balances unchanged, retry completes', async () => {
+  const db = createD1(SCHEMA);
+  await db.batch([credit(db, { account: 'a', amount: 100, source: 'fund:1' })]);
+  const realBatch = db.batch;
+  let shouldFail = true;
+  db.batch = async (statements) => {
+    if (shouldFail) {
+      shouldFail = false;
+      throw new Error('network blip');
+    }
+    return realBatch(statements);
+  };
+  await assert.rejects(transfer(db, { from: 'a', to: 'b', amount: 40, source: 'tx:atomic' }), /network blip/);
+  assert.deepEqual(await balance(db, 'a'), { posted: 100, pending: 0 });
+  assert.deepEqual(await balance(db, 'b'), { posted: 0, pending: 0 });
+  assert.deepEqual(await transfer(db, { from: 'a', to: 'b', amount: 40, source: 'tx:atomic' }), { ok: true });
+  assert.deepEqual(await balance(db, 'a'), { posted: 60, pending: 0 });
+  assert.deepEqual(await balance(db, 'b'), { posted: 40, pending: 0 });
+});

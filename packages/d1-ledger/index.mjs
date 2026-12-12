@@ -27,15 +27,33 @@ export async function debit(db, { account, amount, source, memo = null, now = Da
 }
 
 /* Moves `amount` from `from` to `to` as one idempotent operation keyed by `source`.
+   Both legs run in a single db.batch(), so they commit or roll back together: a
+   failed batch cannot debit `from` without crediting `to`, and a retry is safe.
    The debit leg reserves the funds first (like debit()), so the transfer is refused
-   when `from` cannot cover the amount. Retrying with the same `source` is a no-op. */
+   when `from` cannot cover the amount; the credit leg is gated on that debit row
+   existing (same statement/transaction), so a refused or conflicting debit never
+   mints an unbacked credit. Retrying with the same `source` is a no-op. */
 export async function transfer(db, { from, to, amount, source, memo = null, now = Date.now() }) {
   if (!Number.isSafeInteger(amount) || amount <= 0) throw new RangeError('amount must be a positive integer');
-  const debited = await debit(db, { account: from, amount, source, memo, now });
-  if (!debited.ok) return debited;
-  if (debited.duplicate) return { ok: true, duplicate: true };
-  await db.batch([credit(db, { account: to, amount, source: `${source}:credit`, memo, now })]);
-  return { ok: true };
+  const debitStmt = db
+    .prepare(
+      `INSERT OR IGNORE INTO ledger_entries (account, amount, source, state, memo, created_at)
+       SELECT ?, ?, ?, 'posted', ?, ?
+       WHERE (SELECT COALESCE(SUM(amount), 0) FROM ledger_entries WHERE account = ? AND state = 'posted') >= ?`
+    )
+    .bind(from, -amount, source, memo, now, from, amount);
+  const creditStmt = db
+    .prepare(
+      `INSERT OR IGNORE INTO ledger_entries (account, amount, source, state, memo, created_at)
+       SELECT ?, ?, ?, 'posted', ?, ?
+       WHERE EXISTS (SELECT 1 FROM ledger_entries WHERE source = ? AND account = ? AND amount = ?)`
+    )
+    .bind(to, amount, `${source}:credit`, memo, now, source, from, -amount);
+  const [debitResult] = await db.batch([debitStmt, creditStmt]);
+  if (debitResult.meta.changes === 1) return { ok: true };
+  const existing = await db.prepare('SELECT account, amount FROM ledger_entries WHERE source = ?').bind(source).first();
+  if (existing && existing.account === from && existing.amount === -amount) return { ok: true, duplicate: true };
+  return { ok: false, reason: existing ? 'source_conflict' : 'insufficient_funds' };
 }
 
 export async function post(db, source) {
