@@ -22,10 +22,29 @@ export async function vote(db, { pollId, voter, optionIds, now = Date.now() }) {
   const { results } = await db.prepare('SELECT id FROM poll_options WHERE poll_id = ?').bind(pollId).all();
   const valid = new Set(results.map((r) => r.id));
   if (!ids.every((id) => valid.has(id))) throw new RangeError('option does not belong to this poll');
-  await db.batch([
-    db.prepare('DELETE FROM poll_votes WHERE poll_id = ? AND voter = ?').bind(pollId, voter),
-    ...ids.map((id) => db.prepare('INSERT INTO poll_votes (poll_id, option_id, voter) VALUES (?, ?, ?)').bind(pollId, id, voter)),
+  const stillOpen = 'EXISTS (SELECT 1 FROM polls WHERE id = ? AND closes_at IS ?)';
+  const [current] = await db.batch([
+    db.prepare('SELECT closes_at FROM polls WHERE id = ?').bind(pollId),
+    db.prepare(`DELETE FROM poll_votes WHERE poll_id = ? AND voter = ? AND ${stillOpen}`)
+      .bind(pollId, voter, pollId, poll.closes_at),
+    ...ids.map((id) => db.prepare(`INSERT INTO poll_votes (poll_id, option_id, voter)
+                                  SELECT ?, ?, ? WHERE ${stillOpen}`)
+      .bind(pollId, id, voter, pollId, poll.closes_at)),
   ]);
+  const row = current.results[0];
+  if (!row) throw new Error('poll not found');
+  if (row.closes_at !== poll.closes_at) throw new Error('poll is closed');
+}
+
+export async function closePoll(db, pollId, now = Date.now()) {
+  const { meta } = await db
+    .prepare('UPDATE polls SET closes_at = ? WHERE id = ? AND (closes_at IS NULL OR closes_at > ?)')
+    .bind(now, pollId, now)
+    .run();
+  if (meta.changes) return now;
+  const poll = await db.prepare('SELECT closes_at FROM polls WHERE id = ?').bind(pollId).first();
+  if (!poll) throw new Error('poll not found');
+  return poll.closes_at;
 }
 
 export async function results(db, pollId, { viewer = null } = {}) {
