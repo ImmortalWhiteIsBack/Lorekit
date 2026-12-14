@@ -51,6 +51,14 @@ export function wilson(ups, downs) {
   return (p + (z * z) / (2 * n) - z * Math.sqrt((p * (1 - p) + (z * z) / (4 * n)) / n)) / (1 + (z * z) / n);
 }
 
+export function controversial(ups, downs) {
+  if (ups === 0 || downs === 0) return 0;
+  const n = ups + downs;
+  const m = Math.min(ups, downs);
+  const M = Math.max(ups, downs);
+  return n ** (m / M);
+}
+
 export function hot(ups, downs, createdAt) {
   const s = ups - downs;
   return Math.sign(s) * Math.log10(Math.max(Math.abs(s), 1)) + createdAt / 45_000_000;
@@ -61,6 +69,7 @@ const SORTS = {
   top: (p) => p.ups - p.downs,
   hot: (p) => hot(p.ups, p.downs, p.created_at),
   new: (p) => p.created_at,
+  controversial: (p) => controversial(p.ups, p.downs),
 };
 
 /* shortcut: loads up to `limit` posts and builds the tree in memory; paginate by root for threads beyond that. */

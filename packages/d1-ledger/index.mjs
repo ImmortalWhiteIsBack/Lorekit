@@ -26,6 +26,39 @@ export async function debit(db, { account, amount, source, memo = null, now = Da
   return { ok: false, reason: existing ? 'source_conflict' : 'insufficient_funds' };
 }
 
+export async function transfer(db, { from, to, amount, source, memo = null, now = Date.now() }) {
+  if (!Number.isSafeInteger(amount) || amount <= 0) throw new RangeError('amount must be a positive integer');
+  const creditSource = source + ':credit';
+  const debitStmt = db
+    .prepare(
+      `INSERT OR IGNORE INTO ledger_entries (account, amount, source, state, memo, created_at)
+       SELECT ?, ?, ?, 'posted', ?, ?
+       WHERE (SELECT COALESCE(SUM(amount), 0) FROM ledger_entries WHERE account = ? AND state = 'posted') >= ?
+         AND NOT EXISTS (SELECT 1 FROM ledger_entries WHERE source IN (?, ?))`
+    )
+    .bind(from, -amount, source, memo, now, from, amount, source, creditSource);
+  const creditStmt = db
+    .prepare(
+      `INSERT INTO ledger_entries (account, amount, source, state, memo, created_at)
+       SELECT ?, ?, ?, 'posted', ?, ?
+       WHERE changes() = 1`
+    )
+    .bind(to, amount, creditSource, memo, now);
+  const [debitResult] = await db.batch([debitStmt, creditStmt]);
+  if (debitResult.meta.changes === 1) return { ok: true };
+  const { results } = await db
+    .prepare('SELECT account, amount, source, state FROM ledger_entries WHERE source IN (?, ?)')
+    .bind(source, creditSource)
+    .all();
+  const debitRow = results.find((entry) => entry.source === source);
+  const creditRow = results.find((entry) => entry.source === creditSource);
+  if (debitRow?.state === 'posted' && debitRow.account === from && debitRow.amount === -amount &&
+      creditRow?.state === 'posted' && creditRow.account === to && creditRow.amount === amount) {
+    return { ok: true, duplicate: true };
+  }
+  return { ok: false, reason: results.length ? 'source_conflict' : 'insufficient_funds' };
+}
+
 export async function post(db, source) {
   const { meta } = await db.prepare("UPDATE ledger_entries SET state = 'posted' WHERE source = ? AND state = 'pending'").bind(source).run();
   return meta.changes === 1;

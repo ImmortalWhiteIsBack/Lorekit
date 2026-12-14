@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
-import { compareDirs } from './index.mjs';
+import { compareDirs, summarize } from './index.mjs';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -19,6 +19,9 @@ const report = await compareDirs(positionals[0], positionals[1], {
 });
 
 if (values.json) console.log(JSON.stringify(report, null, 2));
-else for (const r of report) console.log(`${r.status.padEnd(14)} ${r.name}${r.ratio !== undefined ? ` ${(r.ratio * 100).toFixed(2)}%` : ''}`);
+else {
+  for (const r of report) console.log(`${r.status.padEnd(14)} ${r.name}${r.ratio !== undefined ? ` ${(r.ratio * 100).toFixed(2)}%` : ''}`);
+  console.log(summarize(report));
+}
 
 process.exit(report.every((r) => r.status === 'match') ? 0 : 1);
