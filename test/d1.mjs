@@ -29,7 +29,9 @@ export function createD1(schema = '') {
       sqlite.exec('BEGIN');
       try {
         const results = [];
-        for (const s of statements) results.push(await s.run());
+        for (const s of statements) {
+          results.push(await (/^SELECT\b/i.test(s.sql.trim()) ? s.all() : s.run()));
+        }
         sqlite.exec('COMMIT');
         return results;
       } catch (error) {

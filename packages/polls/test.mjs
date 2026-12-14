@@ -67,3 +67,15 @@ test('closePoll closes a poll scheduled to close later early', async () => {
   // closing again (already closed at `now`) returns the original time unchanged
   assert.equal(await closePoll(db, id, 200), 100);
 });
+
+test('closing a poll keeps existing ballots and rejects replacements or withdrawals', async () => {
+  const db = createD1(SCHEMA);
+  const id = await createPoll(db, { question: 'Pick one', options: ['A', 'B'] });
+  const [a, b] = (await results(db, id)).options.map((o) => o.id);
+  await vote(db, { pollId: id, voter: 'u', optionIds: [a], now: 1 });
+  await closePoll(db, id, 2);
+  for (const optionIds of [[b], []]) {
+    await assert.rejects(vote(db, { pollId: id, voter: 'u', optionIds, now: 3 }), /closed/);
+  }
+  assert.deepEqual((await results(db, id)).options.map((o) => o.votes), [1, 0]);
+});
